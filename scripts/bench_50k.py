@@ -192,7 +192,11 @@ def main() -> int:
     factory = sessionmaker(bind=engine, expire_on_commit=False)
     app = create_app(
         factory,
-        settings=Settings(database_url=args.dsn, timezone=ZoneInfo("Asia/Shanghai")),
+        settings=Settings(
+            database_url=args.dsn,
+            timezone=ZoneInfo("Asia/Shanghai"),
+            allow_unsigned_identity=True,
+        ),
     )
 
     member = {"X-Staff-Id": str(STAFF[3]), "X-Role": "member", "X-Site-Id": str(SITES[0]), "X-Org-Id": str(ORG)}
@@ -272,6 +276,8 @@ def main() -> int:
         f"rows     : sop_todo {args.rows:,} / 5 sites / 60 staff / 12 templates",
         f"load     : {load_seconds:.1f}s (COPY + ANALYZE)",
         f"samples  : {args.samples} requests per scenario after 5 warm-ups",
+        "fixture  : ids are derived from a counter (uuid.UUID(int=100000+i)), so a repeated run",
+        "           reproduces the same rows, the same ORDER BY due_at, id sequence and the same counts",
         "",
         f"{'scenario':44s} {'P50 (ms)':>9s} {'P95 (ms)':>9s} {'max (ms)':>9s}",
         "-" * 76,

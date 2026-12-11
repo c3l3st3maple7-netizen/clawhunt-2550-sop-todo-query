@@ -79,7 +79,11 @@ def session(engine: Engine) -> Iterator[Session]:
 @pytest.fixture
 def client(engine: Engine) -> Iterator[TestClient]:
     factory = sessionmaker(bind=engine, expire_on_commit=False)
-    app = create_app(factory, settings=Settings(database_url="unused", timezone=_tz()), clock=lambda: FIXED_NOW)
+    app = create_app(
+        factory,
+        settings=Settings(database_url="unused", timezone=_tz(), allow_unsigned_identity=True),
+        clock=lambda: FIXED_NOW,
+    )
     with TestClient(app) as test_client:
         yield test_client
 

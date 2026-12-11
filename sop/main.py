@@ -6,7 +6,7 @@ from collections.abc import Callable, Iterator
 from datetime import UTC, datetime
 from typing import Annotated, Any, cast
 
-from fastapi import Depends, FastAPI, Query
+from fastapi import Depends, FastAPI, Header, Query
 from sqlalchemy import Select, and_, func, not_, select
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -32,6 +32,7 @@ from sop.queries import (
     today_bounds,
     total_of,
 )
+from sop.security import verify_identity
 
 Clock = Callable[[], datetime]
 
@@ -50,6 +51,12 @@ def create_app(
     tz = cfg.timezone
     now_provider: Clock = clock or utc_now
 
+    if cfg.gateway_secret is None and not cfg.allow_unsigned_identity:
+        raise RuntimeError(
+            "SOP_GATEWAY_SECRET is required: the service refuses to trust bare identity "
+            "headers. Set SOP_ALLOW_UNSIGNED_IDENTITY=1 only for local development."
+        )
+
     app = FastAPI(
         title="会员空间平台 · SOP 待办查询接口",
         version="1.0.0",
@@ -59,6 +66,28 @@ def create_app(
 
     def get_session() -> Iterator[Session]:
         yield from session_scope(factory)
+
+    def identity(
+        x_org_id: Annotated[uuid.UUID, Header(alias="X-Org-Id")],
+        x_staff_id: Annotated[uuid.UUID, Header(alias="X-Staff-Id")],
+        x_site_id: Annotated[uuid.UUID, Header(alias="X-Site-Id")],
+        x_role: Annotated[str, Header(alias="X-Role")] = "member",
+        x_signature: Annotated[str | None, Header(alias="X-Identity-Signature")] = None,
+        x_timestamp: Annotated[int | None, Header(alias="X-Identity-Timestamp")] = None,
+    ) -> Principal:
+        """Gateway-injected identity; verified with HMAC when a secret is configured."""
+
+        principal = principal_from_headers(x_org_id, x_staff_id, x_site_id, x_role)
+        if cfg.gateway_secret is not None:
+            verify_identity(
+                principal,
+                signature=x_signature,
+                timestamp=x_timestamp,
+                secret=cfg.gateway_secret,
+                now_epoch=int(now_provider().timestamp()),
+                max_skew=cfg.identity_max_skew,
+            )
+        return principal
 
     def page_args(page: int, page_size: int) -> Page:
         if page_size > cfg.page_size_max:
@@ -77,7 +106,7 @@ def create_app(
 
     @app.get("/api/sop/tasks/my")
     def my_tasks(
-        principal: Annotated[Principal, Depends(principal_from_headers)],
+        principal: Annotated[Principal, Depends(identity)],
         session: Annotated[Session, Depends(get_session)],
         status: Annotated[StatusFilter | None, Query()] = None,
         due: Annotated[DueFilter | None, Query()] = None,
@@ -102,14 +131,14 @@ def create_app(
 
     @app.get("/api/sop/tasks/my/counts")
     def my_counts(
-        principal: Annotated[Principal, Depends(principal_from_headers)],
+        principal: Annotated[Principal, Depends(identity)],
         session: Annotated[Session, Depends(get_session)],
     ) -> dict[str, int]:
         return counts_for(session, principal, now_provider(), tz)
 
     @app.get("/api/sop/tasks/team")
     def team_tasks(
-        principal: Annotated[Principal, Depends(principal_from_headers)],
+        principal: Annotated[Principal, Depends(identity)],
         session: Annotated[Session, Depends(get_session)],
         site_id: Annotated[uuid.UUID | None, Query()] = None,
         assignee: Annotated[uuid.UUID | None, Query()] = None,
@@ -147,7 +176,7 @@ def create_app(
 
     @app.get("/api/sop/tasks/team/counts")
     def team_counts(
-        principal: Annotated[Principal, Depends(principal_from_headers)],
+        principal: Annotated[Principal, Depends(identity)],
         session: Annotated[Session, Depends(get_session)],
         site_id: Annotated[uuid.UUID | None, Query()] = None,
     ) -> dict[str, int]:

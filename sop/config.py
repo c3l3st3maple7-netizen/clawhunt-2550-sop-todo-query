@@ -17,6 +17,9 @@ class Settings:
     timezone: ZoneInfo
     page_size_default: int = 20
     page_size_max: int = 100
+    gateway_secret: str | None = None
+    allow_unsigned_identity: bool = False
+    identity_max_skew: int = 300
 
 
 def load_settings() -> Settings:
@@ -30,6 +33,10 @@ def load_settings() -> Settings:
         timezone=tz,
         page_size_default=int(os.environ.get("SOP_PAGE_SIZE_DEFAULT", "20")),
         page_size_max=int(os.environ.get("SOP_PAGE_SIZE_MAX", "100")),
+        gateway_secret=os.environ.get("SOP_GATEWAY_SECRET") or None,
+        allow_unsigned_identity=os.environ.get("SOP_ALLOW_UNSIGNED_IDENTITY", "").lower()
+        in {"1", "true", "yes"},
+        identity_max_skew=int(os.environ.get("SOP_IDENTITY_MAX_SKEW", "300")),
     )
 
 
