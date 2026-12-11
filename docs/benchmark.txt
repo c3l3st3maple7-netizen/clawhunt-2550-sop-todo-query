@@ -1,0 +1,69 @@
+S3-SOP-016 · 5 万条待办基准（AC4：P95 < 200 ms）
+
+database : PostgreSQL 16.4 on x86_64-pc-linux-gnu, compiled by gcc (Ubuntu 7.5.0-3ubuntu1~18.04) 7.5.0, 64-bit
+rows     : sop_todo 50,000 / 5 sites / 60 staff / 12 templates
+load     : 6.6s (COPY + ANALYZE)
+samples  : 40 requests per scenario after 5 warm-ups
+
+scenario                                      P50 (ms)  P95 (ms)  max (ms)
+----------------------------------------------------------------------------
+GET /my (default: open, group_by=due)              9.8      12.6      13.8
+GET /my?due=today                                  6.6       9.5      12.0
+GET /my?due=week&group_by=due                      7.3      10.1      11.5
+GET /my?group_by=object                            8.6      12.2      13.5
+GET /my (member with no tasks)                     6.2       8.6       9.2
+GET /my/counts                                     5.3       6.7       7.1
+GET /team (supervisor, own site)                  10.4      12.6      19.2
+GET /team?overdue=true&assignee=…                  4.5       7.7      10.2
+GET /team (group, whole tenant)                   20.0      25.6      28.3
+GET /team/counts (supervisor)                      8.5      10.6      10.9
+----------------------------------------------------------------------------
+worst P95                                                   25.6
+
+EXPLAIN (ANALYZE, BUFFERS)
+
+--- my (default) ---
+Limit  (cost=0.41..184.37 rows=20 width=24) (actual time=0.166..0.805 rows=20 loops=1)
+  Buffers: shared hit=1178
+  ->  Index Scan using ix_sop_todo_org_due on sop_todo  (cost=0.41..6034.10 rows=656 width=24) (actual time=0.165..0.802 rows=20 loops=1)
+        Index Cond: (org_id = '00000000-0000-0000-0000-0000000a0001'::uuid)
+        Filter: (((status)::text = ANY ('{pending,in_progress}'::text[])) AND ((assignee_id = '00000000-0000-0000-0000-0000000c0004'::uuid) OR (delegated_from_id = '00000000-0000-0000-0000-0000000c0004'::uuid)))
+        Rows Removed by Filter: 1147
+        Buffers: shared hit=1178
+Planning Time: 0.211 ms
+Execution Time: 0.818 ms
+
+--- my?due=today ---
+Limit  (cost=28.21..28.22 rows=5 width=24) (actual time=0.047..0.048 rows=6 loops=1)
+  Buffers: shared hit=12
+  ->  Sort  (cost=28.21..28.22 rows=5 width=24) (actual time=0.046..0.047 rows=6 loops=1)
+        Sort Key: due_at, id
+        Sort Method: quicksort  Memory: 25kB
+        Buffers: shared hit=12
+        ->  Bitmap Heap Scan on sop_todo  (cost=8.91..28.15 rows=5 width=24) (actual time=0.027..0.040 rows=6 loops=1)
+              Recheck Cond: (((assignee_id = '00000000-0000-0000-0000-0000000c0004'::uuid) AND (due_at >= '2026-12-11 01:00:00+09'::timestamp with time zone) AND (due_at < '2026-12-12 01:00:00+09'::timestamp with time zone) AND (deleted_at IS NULL) AND ((status)::text = ANY ('{pending,in_progress}'::text[]))) OR ((delegated_from_id = '00000000-0000-0000-0000-0000000c0004'::uuid) AND (due_at >= '2026-12-11 01:00:00+09'::timestamp with time zone) AND (due_at < '2026-12-12 01:00:00+09'::timestamp with time zone) AND (deleted_at IS NULL) AND ((status)::text = ANY ('{pending,in_progress}'::text[]))))
+              Filter: (((status)::text = ANY ('{pending,in_progress}'::text[])) AND (org_id = '00000000-0000-0000-0000-0000000a0001'::uuid))
+              Heap Blocks: exact=6
+              Buffers: shared hit=12
+              ->  BitmapOr  (cost=8.91..8.91 rows=5 width=0) (actual time=0.022..0.022 rows=0 loops=1)
+                    Buffers: shared hit=6
+                    ->  Bitmap Index Scan on ix_sop_todo_my_open_due  (cost=0.00..4.48 rows=5 width=0) (actual time=0.015..0.015 rows=6 loops=1)
+                          Index Cond: ((assignee_id = '00000000-0000-0000-0000-0000000c0004'::uuid) AND (due_at >= '2026-12-11 01:00:00+09'::timestamp with time zone) AND (due_at < '2026-12-12 01:00:00+09'::timestamp with time zone))
+                          Buffers: shared hit=3
+                    ->  Bitmap Index Scan on ix_sop_todo_delegated_open_due  (cost=0.00..4.43 rows=1 width=0) (actual time=0.007..0.007 rows=0 loops=1)
+                          Index Cond: ((delegated_from_id = '00000000-0000-0000-0000-0000000c0004'::uuid) AND (due_at >= '2026-12-11 01:00:00+09'::timestamp with time zone) AND (due_at < '2026-12-12 01:00:00+09'::timestamp with time zone))
+                          Buffers: shared hit=3
+Planning Time: 0.204 ms
+Execution Time: 0.065 ms
+
+--- team (supervisor site) ---
+Limit  (cost=0.41..15.15 rows=20 width=24) (actual time=0.025..0.150 rows=20 loops=1)
+  Buffers: shared hit=95
+  ->  Index Scan using ix_sop_todo_org_due on sop_todo  (cost=0.41..5909.10 rows=8021 width=24) (actual time=0.025..0.148 rows=20 loops=1)
+        Index Cond: (org_id = '00000000-0000-0000-0000-0000000a0001'::uuid)
+        Filter: (((status)::text = ANY ('{pending,in_progress}'::text[])) AND (site_id = '00000000-0000-0000-0000-0000000b0001'::uuid))
+        Rows Removed by Filter: 72
+        Buffers: shared hit=95
+Planning Time: 0.249 ms
+Execution Time: 0.158 ms
+

@@ -1,0 +1,27 @@
+S3-SOP-016 · 测试结果
+
+环境: PostgreSQL 16.4 (TCP 127.0.0.1, SCRAM-SHA-256), Python 3.12.16, 干净 venv
+依赖: requirements-dev.txt 精确锁定 (fastapi 0.167.0 / SQLAlchemy 2.1.10 / alembic 1.20.1 / psycopg 3.3.10 /
+      pytest 9.2.0 / ruff 0.17.7 / mypy 2.4.1)
+
+$ sh scripts/test.sh    # 起 PG16.4 → 重置 schema → alembic upgrade head → ruff → mypy → pytest
+
+postgres: PostgreSQL 16.4 on x86_64-pc-linux-gnu, compiled by gcc (Ubuntu 7.5.0-3ubuntu1~18.04) 7.5.0, 64-bit
+schema reset
+INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.
+INFO  [alembic.runtime.migration] Will assume transactional DDL.
+INFO  [alembic.runtime.migration] Running upgrade  -> 0001_sop_tasks, SOP task tables and the indexes behind the three query endpoints.
+All checks passed!
+Success: no issues found in 16 source files
+..........................................                               [100%]
+42 passed in 32.23s
+
+测试清单 (42 例, 全部通过):
+  tests/test_contract.py    5  端点/字段/错误信封/时区 as_of
+  tests/test_counts.py      3  角标数（今日到期、已逾期、未完成）与列表一致性
+  tests/test_migration.py   4  空库迁移、部分索引谓词、索引覆盖、降级/升级往返
+  tests/test_my_tasks.py   15  AC1 分组、AC2 数据范围、due 边界、软删除、跨租户
+  tests/test_pagination.py  4  分页稳定排序 (due_at, id)、无重复无遗漏
+  tests/test_team_tasks.py 11  AC3 主管本会所、集团角色、越权 403、筛选与分页
+
+基准 (AC4): 见 docs/benchmark.txt — 5 万条待办，最差 P95 25.6 ms（预算 200 ms）
